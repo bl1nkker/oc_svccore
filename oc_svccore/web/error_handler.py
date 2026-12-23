@@ -1,8 +1,8 @@
+import json
 import logging
 from http import HTTPStatus
-from typing import Any
 
-from flask import Flask
+from flask import Flask, Response
 from werkzeug.exceptions import HTTPException
 
 from oc_svccore.errors import (
@@ -15,7 +15,6 @@ from oc_svccore.errors import (
     UpstreamError,
     UpstreamUnavailableError,
 )
-from oc_svccore.web.observability.trace_id import current_trace_id
 
 log = logging.getLogger(__name__)
 
@@ -38,11 +37,20 @@ def register_error_handlers(app: Flask, errors_mapping: dict[type[BaseError], in
     app.register_error_handler(Exception, _unhandled_error_handler)
 
 
-def error_body(message: str, code: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
-    body = {"message": message, "code": code, "data": data or {}}
-    if trace_id := current_trace_id():
-        body["traceId"] = trace_id
-    return body
+def _problem(exc: BaseError, status: int) -> Response:
+    body = {
+        "type": "about:blank",
+        "title": HTTPStatus(status).phrase,
+        "status": status,
+        "detail": exc.detail,
+        "errorCode": exc.code,
+        "messageKey": exc.message,
+    }
+    if exc.errors:
+        body["errors"] = exc.errors
+    if exc.data:
+        body["data"] = exc.data
+    return Response(json.dumps(body), status=status, mimetype="application/problem+json")
 
 
 def _status_for(exc: BaseError, statuses: dict[type[BaseError], int]) -> int:
@@ -57,7 +65,7 @@ def _base_error_handler(statuses: dict[type[BaseError], int]):
         status = _status_for(exc, statuses)
         if status >= 500:
             log.error(exc.message, exc_info=exc)
-        return error_body(exc.message, exc.code, exc.data), status
+        return _problem(exc, status)
 
     return handle
 
@@ -65,11 +73,11 @@ def _base_error_handler(statuses: dict[type[BaseError], int]):
 def _http_exception_handler(exc: HTTPException):
     if exc.code >= 500:
         log.error(exc.description or exc.name, exc_info=exc)
-    code = HTTPStatus(exc.code).name.lower()
-    headers = [(name, value) for name, value in exc.get_headers() if name != "Content-Type"]
-    return error_body(f"_err_msg_{code}", code), exc.code, headers
+    response = _problem(BaseError(code=HTTPStatus(exc.code).name), exc.code)
+    response.headers.extend((name, value) for name, value in exc.get_headers() if name != "Content-Type")
+    return response
 
 
 def _unhandled_error_handler(exc: Exception):
     log.error("unhandled error", exc_info=exc)
-    return error_body("_err_msg_internal", "internal"), 500
+    return _problem(BaseError(code="INTERNAL", detail="Internal error"), 500)

@@ -28,7 +28,7 @@ class Operation:
             self.bind()
 
     def bind(self) -> None:
-        self._total = get_or_create(Counter, self.name, f"Attempts of {self.name}", ("outcome",))
+        self._total = get_or_create(Counter, f"{self.name}_attempts", f"Attempts of {self.name}", ("outcome",))
         for outcome in OUTCOMES:
             self._total.labels(outcome)
         self._duration = get_or_create(Histogram, f"{self.name}_duration_seconds", f"Duration of {self.name}",

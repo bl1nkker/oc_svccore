@@ -6,7 +6,7 @@ from notes_bff.notes_client import NotesClient
 
 
 def build_blueprint(notes: NotesClient) -> Blueprint:
-    bp = Blueprint("notes", __name__, url_prefix="/api/v1/notes")
+    bp = Blueprint("notes", __name__, url_prefix="/rest/api/1/notes")
 
     @bp.get("")
     @web.query(ListQuery)

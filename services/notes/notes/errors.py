@@ -2,8 +2,8 @@ from oc_svccore.errors import ConflictError, NotFoundError
 
 
 class NoteNotFoundError(NotFoundError):
-    code = "note_not_found"
+    code = "NOTE_NOT_FOUND"
 
 
 class NoteTitleTakenError(ConflictError):
-    code = "note_title_taken"
+    code = "NOTE_TITLE_TAKEN"

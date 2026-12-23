@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 
 log = logging.getLogger(__name__)
 
@@ -11,12 +11,14 @@ Check = Callable[[], None]
 CHECK_TIMEOUT_SECONDS = 2.0
 
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="oc-svccore-check")
+_running: dict[Check, Future[None]] = {}
+_running_lock = threading.Lock()
 _up: dict[str, bool] = {}
 _up_lock = threading.Lock()
 
 
 def run_checks(checks: dict[str, Check]) -> dict[str, bool]:
-    futures = {name: _pool.submit(check) for name, check in checks.items()}
+    futures = {name: _submit(check) for name, check in checks.items()}
     deadline = time.monotonic() + CHECK_TIMEOUT_SECONDS
     results = {}
     for name, future in futures.items():
@@ -28,6 +30,15 @@ def run_checks(checks: dict[str, Check]) -> dict[str, bool]:
         results[name] = reason is None
         _log_change(name, reason)
     return results
+
+
+# A check that hangs keeps one thread, not one more on every call: the next calls wait for the same run.
+def _submit(check: Check) -> Future[None]:
+    with _running_lock:
+        future = _running.get(check)
+        if future is None or future.done():
+            future = _running[check] = _pool.submit(check)
+        return future
 
 
 # Checks run on every scrape and /health call, so only a change of state is logged, not every failure.

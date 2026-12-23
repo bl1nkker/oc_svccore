@@ -31,13 +31,16 @@ class NotesStub:
         self.calls = []
         app = web.create_app(__name__, service="notes_stub", authenticate=web.bearer(verifier))
 
-        @app.get("/api/v1/notes")
+        @app.get("/rest/api/1/notes")
         def list_notes():
             self.calls.append(request.args.to_dict())
-            if request.args.get("sort") == "author":
-                raise errors.InvalidDataError("_err_msg_invalid_sort", code="invalid_sort",
-                                              data={"sort": "author", "allowed": ["createdAt", "id", "title"]})
-            return {"items": [], "page": 1, "pageSize": 50, "total": 0, "seenBy": web.current_principal().username}
+            if request.args.get("sort") == "author,asc":
+                raise errors.InvalidDataError("_err_msg_invalid_sort", code="INVALID_SORT",
+                                              data={"sort": "author,asc", "allowed": ["createdAt", "id", "title"]})
+            if request.args.get("search") == "refused":
+                raise errors.InvalidDataError(code="VALIDATION", detail="Bad search", errors=[
+                    {"field": "search", "detail": "Too vague", "messageKey": "_err_msg_too_vague"}])
+            return {"content": [], "number": 0, "size": 50, "totalElements": 0, "totalPages": 0, "seenBy": web.current_principal().username}
 
         self.server = make_server("127.0.0.1", 0, app)
         self.url = f"http://127.0.0.1:{self.server.server_port}"

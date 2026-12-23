@@ -14,7 +14,7 @@ LIST_NOTES = metrics.operation("list_notes")
 
 
 def build_blueprint(database: Database, writers: frozenset[str]) -> Blueprint:
-    bp = Blueprint("notes", __name__, url_prefix="/api/v1/notes")
+    bp = Blueprint("notes", __name__, url_prefix="/rest/api/1/notes")
 
     def service() -> NoteService:
         return NoteService(NoteRepo(web.request_session(database)))
@@ -23,7 +23,7 @@ def build_blueprint(database: Database, writers: frozenset[str]) -> Blueprint:
     @LIST_NOTES
     @web.query(ListQuery)
     def list_notes(query: ListQuery):
-        page = service().list(query.page, query.page_size, query.sort)
+        page = service().list(query.page, query.size, query.sort)
         return Page[note_dto.Read].model_validate(page).model_dump(mode="json")
 
     @bp.get("/<int:note_id>")

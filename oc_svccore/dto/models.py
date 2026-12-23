@@ -26,14 +26,15 @@ class ApiModel(BaseModel):
 
 
 class ListQuery(ApiModel):
-    page: int = Field(1, ge=1, le=1_000_000)
-    page_size: int = Field(50, ge=1, le=500)
+    page: int = Field(0, ge=0, le=1_000_000)
+    size: int = Field(50, ge=1, le=500)
     sort: str | None = None
     search: str | None = None
 
 
 class Page(ApiModel, Generic[T]):
-    items: list[T]
-    page: int
-    page_size: int
-    total: int
+    content: list[T]
+    total_elements: int
+    total_pages: int
+    number: int
+    size: int

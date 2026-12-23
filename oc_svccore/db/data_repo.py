@@ -43,11 +43,11 @@ class DataRepo(BaseRepo, Generic[T]):
     def count(self, query: Query[T] | None = None) -> int:
         return self._q(query).count()
 
-    def list_paged(self, page: int = 1, page_size: int = 10, query: Query[T] | None = None) -> Pagination[T]:
+    def list_paged(self, page: int = 0, size: int = 10, query: Query[T] | None = None) -> Pagination[T]:
         query = self._q(query)
         total = query.order_by(None).count()
-        items = query.limit(page_size).offset((page - 1) * page_size).all()
-        return Pagination(page=page, page_size=page_size, total=total, items=items)
+        content = query.limit(size).offset(page * size).all()
+        return Pagination(content=content, total_elements=total, number=page, size=size)
 
     def with_for_update(self, query: Query[T] | None = None) -> Query[T]:
         return self._q(query).with_for_update()
@@ -55,10 +55,11 @@ class DataRepo(BaseRepo, Generic[T]):
     def order_by(self, sort: str | None = None, query: Query[T] | None = None) -> Query[T]:
         if not sort:
             return self._q(query).order_by(getattr(self._type, self._default_order_by))
-        column = self._order_by_map.get(sort.removeprefix("-"))
-        if column is None:
+        field, _, direction = sort.partition(",")
+        column = self._order_by_map.get(field)
+        if column is None or direction not in ("asc", "desc"):
             raise InvalidSortError(data={"sort": sort, "allowed": sorted(self._order_by_map)})
-        return self._q(query).order_by(desc(column) if sort.startswith("-") else column)
+        return self._q(query).order_by(desc(column) if direction == "desc" else column)
 
     def _q(self, query: Query[T] | None) -> Query[T]:
         return self.query() if query is None else query

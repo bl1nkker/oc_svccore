@@ -18,12 +18,13 @@ class NotesClient:
     def list_notes(self, params: dict[str, Any]) -> dict[str, Any]:
         try:
             with metrics.dependency("notes"):
-                resp = requests.get(f"{self._url}/api/v1/notes", params=params, auth=self._auth, timeout=TIMEOUT_SEC)
+                resp = requests.get(f"{self._url}/rest/api/1/notes", params=params, auth=self._auth, timeout=TIMEOUT_SEC)
         except requests.RequestException as e:
             raise UpstreamUnavailableError("_err_msg_notes_unavailable") from e
         if resp.status_code == 400:
             body = resp.json()
-            raise InvalidDataError(body.get("message"), code=body.get("code"), data=body.get("data"))
+            raise InvalidDataError(body.get("messageKey"), code=body.get("errorCode"), detail=body.get("detail"),
+                                   data=body.get("data"), errors=body.get("errors"))
         if not resp.ok:
             raise UpstreamError("_err_msg_notes_rejected", data={"status": resp.status_code})
         return resp.json()

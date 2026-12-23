@@ -5,9 +5,10 @@ from flask import Flask
 
 METHODS = {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
 _PARAM = re.compile(r"<[^>]+>|\{[^}]+\}")
+_VERSIONED = re.compile(r"/rest/api/\d+/")
 
 
-def assert_spec(app: Flask, spec_path: str | PathLike[str]) -> None:
+def assert_spec(app: Flask, spec_path: str | PathLike[str], *, unversioned: tuple[str, ...] = ()) -> None:
     # PyYAML comes with the testing extra, and the pytest plugin imports this package without it.
     import yaml
 
@@ -26,6 +27,11 @@ def assert_spec(app: Flask, spec_path: str | PathLike[str]) -> None:
     }
     own = {key for key, (endpoint, _) in served.items() if not endpoint.startswith("oc_svccore")}
     problems = [f"not in the spec: {served[key][1]}" for key in sorted(own - documented.keys())]
+    problems += [
+        f"not under /rest/api/{{version}}: {served[key][1]}"
+        for key in sorted(own)
+        if not _VERSIONED.match(key[1]) and not key[1].startswith(("/auth/", *unversioned))
+    ]
     problems += [f"not served: {documented[key]}" for key in sorted(documented.keys() - served.keys())]
     assert not problems, f"routes and {spec_path} differ:\n" + "\n".join(problems)
 

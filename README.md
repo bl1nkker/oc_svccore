@@ -23,22 +23,24 @@ Shared base for Python services: errors, authentication, web app factory, loggin
 
 ### Base errors
 
-| Class                               | `code`                 | Default message                 | Means                                                            |
-| ----------------------------------- | ---------------------- | ------------------------------- | ---------------------------------------------------------------- |
-| `BaseError`                         | `error`                | `_err_msg_error`                | root of all service errors                                       |
-| `InvalidDataError`                  | `invalid_data`         | `_err_msg_invalid_data`         | the input is wrong                                               |
-| `UnauthorizedError`                 | `unauthorized`         | `_err_msg_unauthorized`         | the caller is unknown or the credentials are invalid             |
-| `PermissionDeniedError(permission)` | `forbidden`            | `_err_msg_forbidden`            | the caller is known but lacks `permission`, also put into `data` |
-| `NotFoundError`                     | `not_found`            | `_err_msg_not_found`            | the thing does not exist                                         |
-| `ConflictError`                     | `conflict`             | `_err_msg_conflict`             | a duplicate or a wrong state                                     |
-| `UpstreamError`                     | `upstream_error`       | `_err_msg_upstream_error`       | a dependency failed                                              |
-| `UpstreamUnavailableError`          | `upstream_unavailable` | `_err_msg_upstream_unavailable` | a dependency cannot be reached; an `UpstreamError`               |
+| Class | `code` | Default message | Means |
+| --- | --- | --- | --- |
+| `BaseError` | `ERROR` | `_err_msg_error` | root of all service errors |
+| `InvalidDataError` | `INVALID_DATA` | `_err_msg_invalid_data` | the input is wrong |
+| `UnauthorizedError` | `UNAUTHORIZED` | `_err_msg_unauthorized` | the caller is unknown or the credentials are invalid |
+| `PermissionDeniedError(permission)` | `FORBIDDEN` | `_err_msg_forbidden` | the caller is known but lacks `permission`, also put into `data` |
+| `NotFoundError` | `NOT_FOUND` | `_err_msg_not_found` | the thing does not exist |
+| `ConflictError` | `CONFLICT` | `_err_msg_conflict` | a duplicate or a wrong state |
+| `UpstreamError` | `UPSTREAM_ERROR` | `_err_msg_upstream_error` | a dependency failed |
+| `UpstreamUnavailableError` | `UPSTREAM_UNAVAILABLE` | `_err_msg_upstream_unavailable` | a dependency cannot be reached; an `UpstreamError` |
 
 ### Every error has
 
-- `code` - a stable category for programs and metrics, set per class;
+- `code` - a stable category for programs and metrics, `UPPER_SNAKE`, set per class;
 - `message` - a translation key of the text for people, `_err_msg_<name>`;
-- `data` - extra values, `{}` by default.
+- `detail` - the same in plain English, for developers and logs. Built from the key when not given: `_err_msg_note_not_found` gives "Note not found";
+- `data` - extra values, `{}` by default;
+- `errors` - the wrong fields of the input, `[]` by default, see [Error responses](#error-responses).
 
 ### Defining a service error
 
@@ -49,11 +51,11 @@ from oc_svccore.errors import ConflictError, NotFoundError
 
 
 class NoteNotFoundError(NotFoundError):
-    code = "note_not_found"
+    code = "NOTE_NOT_FOUND"
 
 
 class NoteTitleTakenError(ConflictError):
-    code = "note_title_taken"
+    code = "NOTE_TITLE_TAKEN"
 ```
 
 Other modules treat an error by its base class, so a `NoteNotFoundError` is handled as any `NotFoundError`.
@@ -70,7 +72,7 @@ When one `code` needs a more specific text, set the key on the class or pass it 
 
 ```python
 class NoteLockedError(ConflictError):
-    code = "note_locked"
+    code = "NOTE_LOCKED"
     message = "_err_msg_note_is_locked"
 
 
@@ -80,8 +82,8 @@ raise InvalidDataError("_err_msg_title_too_long", data={"max": 200})
 Rules:
 
 - keys always start with `_err_msg_`, for base and service errors alike;
-- no f-strings in messages: values go to `data`, and whoever shows the text puts them into the translation;
-- one `code` may have several keys (`invalid_data` with `_err_msg_title_too_long` or `_err_msg_bad_period`).
+- no f-strings in messages: values go to `data` (`detail` may have them), and whoever shows the text puts them into the translation;
+- one `code` may have several keys (`INVALID_DATA` with `_err_msg_title_too_long` or `_err_msg_bad_period`).
 
 ## config
 
@@ -365,17 +367,17 @@ class NoteRepo(DataRepo[Note]):
 | `query()`                                          | a `Query` of the model                                             |
 | `get_by_db_id(id)`                                 | the row with this `id`, or `None`                                  |
 | `first(q)`, `single(q)`, `list_all(q)`, `count(q)` | run a query, `query()` by default                                  |
-| `list_paged(page, page_size, q)`                   | `Pagination(page, page_size, total, items)`, `page` starts at 1    |
+| `list_paged(page, size, q)`                        | `Pagination` with `content`, `total_elements`, `total_pages`, `number`, `size`; `page` starts at 0 |
 | `order_by(sort, q)`                                | sorts by `sort` of a list query, see below                         |
 | `with_for_update(q)`                               | `SELECT ... FOR UPDATE`                                            |
 | `save_or_update(entity)`, `delete(entity)`         | add or delete and flush; the commit is up to the transaction scope |
 
-`list_paged` does not check `page` and `page_size`, the API layer validates them. `BaseRepo` is a repository without the model methods, for raw SQL.
+`list_paged` does not check `page` and `size`, the API layer validates them. `BaseRepo` is a repository without the model methods, for raw SQL.
 
-`order_by(sort)` takes `sort` as the caller sent it in a [list query](#lists): `createdAt`, or `-createdAt` for descending. The keys of `_order_by_map` are these API names, so only the listed fields can be sorted by. Without `sort` the rows are sorted by `_default_order_by` (`id`). Any other field raises `InvalidSortError`, a 400:
+`order_by(sort)` takes `sort` as the caller sent it in a [list query](#lists): `createdAt,asc` or `createdAt,desc`. The direction is required. The keys of `_order_by_map` are these API names, so only the listed fields can be sorted by. Without `sort` the rows are sorted by `_default_order_by` (`id`). Any other field raises `InvalidSortError`, a 400 `INVALID_SORT`, with the field and the allowed ones in `data`:
 
 ```json
-{ "message": "_err_msg_invalid_sort", "code": "invalid_sort", "data": { "sort": "author", "allowed": ["createdAt", "title"] } }
+{ "errorCode": "INVALID_SORT", "messageKey": "_err_msg_invalid_sort", "data": { "sort": "author,asc", "allowed": ["createdAt", "title"] }, ... }
 ```
 
 ## metrics
@@ -405,7 +407,7 @@ Every metric name starts with the service name, `-` and other non-word character
 | `<service>_build_info`                                 | `version`, `git_sha`                      | at setup, from `APP_VERSION` and `GIT_SHA`, `unknown` when not set      |
 | `<service>_dependency_up`                              | `dependency`                              | on every scrape, by running the checks                                  |
 | `<service>_dependency_request_duration_seconds`        | `dependency`, `outcome` (`success`/`error`) | on every database query and every `metrics.dependency` block          |
-| `<service>_<operation>_total`                          | `outcome`                                 | on every attempt of a business operation                                |
+| `<service>_<operation>_attempts_total`                          | `outcome`                                 | on every attempt of a business operation                                |
 | `<service>_<operation>_duration_seconds`               |                                           | on every attempt                                                        |
 | `<service>_<operation>_last_success_timestamp_seconds` |                                           | on success, `0` until the first one                                     |
 
@@ -448,7 +450,7 @@ with metrics.dependency("dp"):
 
 Database queries are timed by [db](#database) itself.
 
-A check is a function that raises when the dependency is down, such as `database.ping`. The checks run in parallel, 2 seconds for all of them; a check that takes longer counts as down. They feed `dependency_up` and `/health`. A dependency that goes down is logged once at WARNING with the reason, and once at INFO when it is back. The reason is never in a metric or a response.
+A check is a function that raises when the dependency is down, such as `database.ping`. The checks run in parallel, 2 seconds for all of them; a check that takes longer counts as down, and is not started again until it ends. They feed `dependency_up` and `/health`. A dependency that goes down is logged once at WARNING with the reason, and once at INFO when it is back. The reason is never in a metric or a response.
 
 ### Rules
 
@@ -501,7 +503,7 @@ oidc = authn.get_oidc_client_config()
 dp = get_dp_client_config()
 auth = authn.PasswordTokenAuth(issuer_url, oidc.client_id, oidc.client_secret, dp.username, dp.password)
 
-requests.get(f"{dp.url}/api/v1/deliveries", auth=auth, timeout=10)
+requests.get(f"{dp.url}/rest/api/1/deliveries", auth=auth, timeout=10)
 api.web.auth = auth  # an oc_cdtapi client
 ```
 
@@ -540,19 +542,19 @@ ReadNote.model_validate(note).model_dump(mode="json")  # {"noteId": "1", "create
 Input from a caller is read with `parse`, output with `model_validate`:
 
 ```python
-note_dto.Create.parse({"title": ""})  # raises ValidationFailedError: 400 validation, every wrong field in data.errors
+note_dto.Create.parse({"title": ""})  # raises ValidationFailedError: 400 VALIDATION, every wrong field in errors
 ```
 
-`ValidationFailedError` is an `InvalidDataError`, so wrong input is a 400 and an operation counts it as `rejected`. A pydantic `ValidationError` from `model_validate` is not translated: a response that does not fit its model is the service's bug, a logged 500 `internal`. In a web service `@web.body` and `@web.query` call `parse`, see [Request body and query](#request-body-and-query).
+`ValidationFailedError` is an `InvalidDataError`, so wrong input is a 400 and an operation counts it as `rejected`. A pydantic `ValidationError` from `model_validate` is not translated: a response that does not fit its model is the service's bug, a logged 500 `INTERNAL`. In a web service `@web.body` and `@web.query` call `parse`, see [Request body and query](#request-body-and-query).
 
 ### Lists
 
 ```
-GET /api/v1/notes?page=2&pageSize=50&sort=-createdAt&search=report
-{ "items": [ ... ], "page": 2, "pageSize": 50, "total": 1342 }
+GET /rest/api/1/notes?page=2&size=50&sort=createdAt,desc&search=report
+{ "content": [ ... ], "totalElements": 1342, "totalPages": 27, "number": 2, "size": 50 }
 ```
 
-`ListQuery` reads the query string: `page` from 1 to 1000000, `pageSize` 50 by default and at most 500, `sort` as `field` or `-field`, and `search`, free text the service looks up as it sees fit. A wrong value is a 400 that names the parameter, `"field": "pageSize"`. Filters go into a subclass and are named after their field:
+`ListQuery` reads the query string: `page` from 0 to 1000000, `size` 50 by default and at most 500, `sort` as `field,asc` or `field,desc`, and `search`, free text the service looks up as it sees fit. A wrong value is a 400 that names the parameter, `"field": "size"`. Filters go into a subclass and are named after their field:
 
 ```python
 class NoteQuery(ListQuery):
@@ -562,35 +564,40 @@ class NoteQuery(ListQuery):
 @bp.get("")
 @web.query(NoteQuery)
 def list_notes(query: NoteQuery):
-    pagination = service().list(query.page, query.page_size, query.sort)
+    pagination = service().list(query.page, query.size, query.sort)
     return Page[ReadNote].model_validate(pagination).model_dump(mode="json")
 ```
 
-`Page[T]` is the answer, always wrapped in `items`. It is built from the `Pagination` of `list_paged`, and `sort` goes to `order_by`, see [Repositories](#repositories).
+`Page[T]` is the answer, always wrapped in `content`. It is built from the `Pagination` of `list_paged`, and `sort` goes to `order_by`, see [Repositories](#repositories).
 
 ## web
 
 ### Error responses
 
-Every error response has the same JSON body, `Content-Type: application/json`:
+Every error response is a Problem Details body, `Content-Type: application/problem+json`, as the API guideline (ADR 0006) asks. The errors of the framework itself, such as an unknown route, have it too:
 
 ```json
 {
-  "message": "_err_msg_title_too_long",
-  "code": "invalid_data",
-  "data": { "max": 200 },
-  "traceId": "bf4b57dee6ae2b235d7dc377122a43fa"
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Title too long",
+  "errorCode": "INVALID_DATA",
+  "messageKey": "_err_msg_title_too_long",
+  "data": { "max": 200 }
 }
 ```
 
-| Field     | For                                                                                                                                                      |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `message` | the frontend, translation key of the text                                                                                                                |
-| `code`    | programs and metrics                                                                                                                                     |
-| `data`    | values for the text and for programs, `{}` when there are none                                                                                           |
-| `traceId` | support: the same as `trace.id` in the logs. Present when tracing is set up (`oc_svccore.logging.setup`) or the request came with a `traceparent` header |
+| Field | For |
+| --- | --- |
+| `type`, `title`, `status` | the standard fields: always `about:blank`, the name of the status and the status |
+| `detail` | developers, plain English |
+| `errorCode` | programs, the `code` of the error |
+| `messageKey` | the frontend, the translation key: the `message` of the error |
+| `errors` | the wrong fields, left out when there are none |
+| `data` | values for the text and for programs, left out when there are none |
 
-The body has no HTTP status and no title: the status is already in the response, and a title adds nothing to `code` and `message`. This is our proposal in place of the RFC 9457 `application/problem+json` format from the R&D API guideline.
+`messageKey`, `errors` and `data` are our extra fields, the guideline allows them. The trace id is not in the body, it is in the `X-Request-ID` header of every response.
 
 The status is looked up by the error's class hierarchy:
 
@@ -608,34 +615,35 @@ A service changes or adds a status with `create_app(errors_mapping={NoteLockedEr
 
 Errors made by the web layer itself:
 
-| Case                                            | Status | `code`                 | `message`                       |
-| ----------------------------------------------- | ------ | ---------------------- | ------------------------------- |
-| request body or query fails `parse`             | 400    | `validation`           | `_err_msg_validation`           |
-| no `Authorization: Bearer` header               | 401    | `unauthorized`         | `_err_msg_missing_token`        |
-| token with a bad signature, issuer or expiry    | 401    | `unauthorized`         | `_err_msg_invalid_token`        |
-| no session, or the session ended (BFF)          | 401    | `unauthorized`         | `_err_msg_no_session`           |
-| unknown route                                   | 404    | `not_found`            | `_err_msg_not_found`            |
-| method not allowed on a route                   | 405    | `method_not_allowed`   | `_err_msg_method_not_allowed`   |
-| Keycloak keys cannot be fetched                 | 503    | `upstream_unavailable` | `_err_msg_keycloak_unavailable` |
-| any other exception                             | 500    | `internal`             | `_err_msg_internal`             |
+| Case | Status | `errorCode` | `messageKey` |
+| --- | --- | --- | --- |
+| request body or query fails `parse` | 400 | `VALIDATION` | `_err_msg_validation` |
+| no `Authorization: Bearer` header | 401 | `UNAUTHORIZED` | `_err_msg_missing_token` |
+| token with a bad signature, issuer or expiry | 401 | `UNAUTHORIZED` | `_err_msg_invalid_token` |
+| no session, or the session ended (BFF) | 401 | `UNAUTHORIZED` | `_err_msg_no_session` |
+| unknown route | 404 | `NOT_FOUND` | `_err_msg_not_found` |
+| method not allowed on a route | 405 | `METHOD_NOT_ALLOWED` | `_err_msg_method_not_allowed` |
+| Keycloak keys cannot be fetched | 503 | `UPSTREAM_UNAVAILABLE` | `_err_msg_keycloak_unavailable` |
+| any other exception | 500 | `INTERNAL` | `_err_msg_internal` |
 
-A validation error lists every wrong field in `data.errors`. `field` is the path to the value, `message` is `_err_msg_` plus the pydantic error type:
+A validation error lists every wrong field in `errors`. `field` is the path to the value, `messageKey` is `_err_msg_` plus the pydantic error type:
 
 ```json
 {
-  "message": "_err_msg_validation",
-  "code": "validation",
-  "data": {
-    "errors": [
-      { "field": "title", "message": "_err_msg_string_too_short" },
-      { "field": "items[1].title", "message": "_err_msg_missing" }
-    ]
-  },
-  "traceId": "bf4b57dee6ae2b235d7dc377122a43fa"
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are not valid",
+  "errorCode": "VALIDATION",
+  "messageKey": "_err_msg_validation",
+  "errors": [
+    { "field": "title", "detail": "String should have at least 1 character", "messageKey": "_err_msg_string_too_short" },
+    { "field": "items[1].title", "detail": "Field required", "messageKey": "_err_msg_missing" }
+  ]
 }
 ```
 
-A pydantic `ValidationError` that is not from `parse`, such as a response model that does not fit, is a 500 `internal`.
+A pydantic `ValidationError` that is not from `parse`, such as a response model that does not fit, is a 500 `INTERNAL`.
 
 A 500 never shows the exception text. Each 5xx is logged once at ERROR with the stack trace; 4xx are the caller's mistake and are not logged at ERROR.
 
@@ -646,7 +654,7 @@ A 500 never shows the exception text. Each 5xx is logged once at ERROR with the 
 - one access line on the `access` logger with `http.request.method`, `url.path`, `http.response.status_code` and `event.duration` in nanoseconds;
 - a span that continues an incoming `traceparent` header;
 - `user.name` of the caller on every line logged inside the request, once the caller is authenticated;
-- the `X-Request-Id` response header with the trace id, the same as `trace.id` in the logs and `traceId` in an error body.
+- the `X-Request-ID` response header with the trace id (32 hex characters), the same as `trace.id` in the logs. It needs tracing, which `oc_svccore.logging.setup` turns on; in tests the pytest plugin does.
 
 Query strings and request bodies are not logged.
 
@@ -738,7 +746,7 @@ def update_note(note_id: int, body: note_dto.Update):
     return note_dto.Read.model_validate(note).model_dump(mode="json")
 ```
 
-- a wrong value is a 400 `validation` before the view runs, so it is checked before any permission inside the view;
+- a wrong value is a 400 `VALIDATION` before the view runs, so it is checked before any permission inside the view;
 - below a [business operation](#business-operations), wrong input counts as `rejected`. Above it, the operation never sees the attempt;
 - the answer is not serialized for the view: it returns `model_dump(mode="json")` as before.
 
@@ -850,7 +858,11 @@ def test_routes_match_the_spec(app):
     assert_spec(app, "spec/openapi.yaml")
 ```
 
-`assert_spec` compares the routes of the app with `paths` of the spec, method by method, and fails with the list of routes missing from the spec and of paths that are not served. Path parameters are compared by place, not by name: `/notes/<int:note_id>` matches `/notes/{noteId}`. The routes of the library itself (the probes, `/metrics`, `/auth/*` of a BFF) may be in the spec or not, as the service prefers. The bodies are not compared. It needs PyYAML, which comes with the `testing` extra.
+`assert_spec` compares the routes of the app with `paths` of the spec, method by method, and fails with the list of routes missing from the spec and of paths that are not served. Path parameters are compared by place, not by name: `/notes/<int:note_id>` matches `/notes/{noteId}`. A route of the service outside `/rest/api/{version}` fails it too; a webhook, which the guideline leaves out, is listed in `unversioned=("/hooks/build",)`. The routes of the library itself (the probes, `/metrics`, `/auth/*` of a BFF) may be in the spec or not, as the service prefers. The bodies are not compared. It needs PyYAML, which comes with the `testing` extra.
+
+### Error format
+
+`assert_problem(response, 404, "NOTE_NOT_FOUND")` checks that an error response follows the API guideline: the status, the media type, the required fields, an `UPPER_SNAKE` code, no trace id in the body and an `X-Request-ID` of 32 hex characters.
 
 ### Plans
 
@@ -865,5 +877,5 @@ To decide together with the team:
 3. **The real user from a BFF to internal services.** An internal service only sees the technical account of the BFF, so `user.name` in its logs is that account. Pass the user in a header the service trusts only from that account?
 4. **DI.** Every service is wired by hand in `main()`, without a container. When would a service need one, such as dishka? Web and workers sharing one graph is the main case.
 5. **CI.** The image build has to pass `--build-arg APP_VERSION=<image tag> --build-arg GIT_SHA=<short sha>`, otherwise `build_info` shows `unknown`.
-6. **Gaps against the API guideline, left for later:** a database that goes down during a request is a 500, not a 503; times in responses are not normalized to UTC; `total` is always required in lists.
+6. **Gaps against the API guideline, left for later:** a database that goes down during a request is a 500, not a 503; times in responses are not normalized to UTC; the total is always counted in lists.
 7. **Later:** where logs and traces go (OTLP collector), publishing the package and the repo names, the minimum Python version (3.12 now).

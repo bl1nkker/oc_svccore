@@ -10,19 +10,23 @@ def health_blueprint(checks: dict[str, Check]) -> Blueprint:
     @bp.get("/health/liveness")
     @public
     def liveness():
-        return {"status": "ok"}
+        return {"status": "UP"}
 
     @bp.get("/health/readiness")
     @public
     def readiness():
-        return {"status": "ok"}
+        return {"status": "UP"}
 
     @bp.get("/health")
     @public
     def health():
         results = run_checks(checks)
         up = all(results.values())
-        body = {"status": "ok" if up else "unavailable", "checks": {n: "ok" if ok else "fail" for n, ok in results.items()}}
+        body = {"status": _status(up), "checks": {name: _status(ok) for name, ok in results.items()}}
         return body, 200 if up else 503
 
     return bp
+
+
+def _status(up: bool) -> str:
+    return "UP" if up else "DOWN"

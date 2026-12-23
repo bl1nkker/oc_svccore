@@ -2,23 +2,23 @@ from oc_svccore.errors.base_error import BaseError
 
 
 class InvalidDataError(BaseError):
-    code = "invalid_data"
+    code = "INVALID_DATA"
 
 
 class NotFoundError(BaseError):
-    code = "not_found"
+    code = "NOT_FOUND"
 
 
 class ConflictError(BaseError):
-    code = "conflict"
+    code = "CONFLICT"
 
 
 class UnauthorizedError(BaseError):
-    code = "unauthorized"
+    code = "UNAUTHORIZED"
 
 
 class PermissionDeniedError(BaseError):
-    code = "forbidden"
+    code = "FORBIDDEN"
 
     def __init__(self, permission: str):
         super().__init__(data={"permission": permission})
@@ -26,8 +26,8 @@ class PermissionDeniedError(BaseError):
 
 
 class UpstreamError(BaseError):
-    code = "upstream_error"
+    code = "UPSTREAM_ERROR"
 
 
 class UpstreamUnavailableError(UpstreamError):
-    code = "upstream_unavailable"
+    code = "UPSTREAM_UNAVAILABLE"

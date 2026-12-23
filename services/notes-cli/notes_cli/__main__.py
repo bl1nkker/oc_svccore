@@ -27,7 +27,7 @@ def whoami() -> None:
 def list_notes() -> None:
     _, auth = service_account()
     try:
-        resp = requests.get(f"{get_notes_cli_config().notes_url}/api/v1/notes", auth=auth, timeout=10)
+        resp = requests.get(f"{get_notes_cli_config().notes_url}/rest/api/1/notes", auth=auth, timeout=10)
     except requests.RequestException as e:
         raise UpstreamUnavailableError("_err_msg_notes_unavailable") from e
     if not resp.ok:

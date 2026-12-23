@@ -20,24 +20,24 @@ paths:
               schema: { $ref: "#/components/schemas/Me" }
               example: { authenticated: true, sub: 6f1c, username: someone, name: Some One, email: someone@example.test }
         "401": { $ref: "#/components/responses/NoSession" }
-  /api/v1/notes:
+  /rest/api/1/notes:
     get:
       summary: List notes
-      description: Passes page, pageSize and sort to notes and returns its answer.
+      description: Passes page, size and sort to notes and returns its answer.
       operationId: listNotes
       parameters:
         - name: page
           in: query
-          schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 }
-        - name: pageSize
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+        - name: size
           in: query
           schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
         - name: sort
           in: query
           schema:
             type: string
-            enum: [id, -id, title, -title, createdAt, -createdAt]
-            default: id
+            enum: ["id,asc", "id,desc", "title,asc", "title,desc", "createdAt,asc", "createdAt,desc"]
+            default: "id,asc"
       responses:
         "200":
           description: A page of notes, as notes answered it
@@ -45,50 +45,63 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NotePage" }
               example:
-                items:
+                content:
                   - { id: 1, title: Release checklist, author: svc-notes-bff, createdAt: "2026-11-09T10:15:00Z" }
-                page: 1
-                pageSize: 50
-                total: 1
+                totalElements: 1
+                totalPages: 1
+                number: 0
+                size: 50
         "400":
           description: A wrong page size, checked here, or a wrong sort field, as notes answered it
           content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
               examples:
                 validation:
                   value:
-                    message: _err_msg_validation
-                    code: validation
-                    data: { errors: [{ field: pageSize, message: _err_msg_less_than_equal }] }
-                    traceId: bf4b57dee6ae2b235d7dc377122a43fa
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: "Some fields are not valid"
+                    errorCode: VALIDATION
+                    messageKey: _err_msg_validation
+                    errors:
+                      - { field: size, detail: "Input should be less than or equal to 500", messageKey: _err_msg_less_than_equal }
                 invalidSort:
                   value:
-                    message: _err_msg_invalid_sort
-                    code: invalid_sort
-                    data: { sort: author, allowed: [createdAt, id, title] }
-                    traceId: bf4b57dee6ae2b235d7dc377122a43fa
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: "Sort must be <field>,asc or <field>,desc by an allowed field"
+                    errorCode: INVALID_SORT
+                    messageKey: _err_msg_invalid_sort
+                    data: { sort: "author,asc", allowed: [createdAt, id, title] }
         "401": { $ref: "#/components/responses/NoSession" }
         "502":
           description: notes refused the BFF
           content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
               example:
-                message: _err_msg_notes_rejected
-                code: upstream_error
+                type: about:blank
+                title: Bad Gateway
+                status: 502
+                detail: "Notes rejected"
+                errorCode: UPSTREAM_ERROR
+                messageKey: _err_msg_notes_rejected
                 data: { status: 401 }
-                traceId: bf4b57dee6ae2b235d7dc377122a43fa
         "503":
           description: notes or Keycloak does not answer
           content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
               example:
-                message: _err_msg_notes_unavailable
-                code: upstream_unavailable
-                data: {}
-                traceId: bf4b57dee6ae2b235d7dc377122a43fa
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: "Notes unavailable"
+                errorCode: UPSTREAM_UNAVAILABLE
+                messageKey: _err_msg_notes_unavailable
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: session }
@@ -112,28 +125,45 @@ components:
         createdAt: { type: string, format: date-time }
     NotePage:
       type: object
-      required: [items, page, pageSize, total]
+      required: [content, totalElements, totalPages, number, size]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Note" } }
-        page: { type: integer }
-        pageSize: { type: integer }
-        total: { type: integer }
-    Error:
+        content: { type: array, items: { $ref: "#/components/schemas/Note" } }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+        number: { type: integer, description: the page, from 0 }
+        size: { type: integer }
+    Problem:
       type: object
-      required: [message, code, data]
+      description: Problem Details (RFC 9457). The trace id is in the X-Request-ID response header.
+      required: [type, title, status, detail, errorCode, messageKey]
       properties:
-        message: { type: string, description: translation key of the text }
-        code: { type: string }
-        data: { type: object }
-        traceId: { type: string }
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: text for people }
+        errorCode: { type: string, description: stable code for programs }
+        messageKey: { type: string, description: translation key of the text }
+        errors:
+          type: array
+          description: the wrong fields of a 400
+          items:
+            type: object
+            required: [field, detail, messageKey]
+            properties:
+              field: { type: string }
+              detail: { type: string }
+              messageKey: { type: string }
+        data: { type: object, description: values for the translated text }
   responses:
     NoSession:
       description: No session, or it ended
       content:
-        application/json:
-          schema: { $ref: "#/components/schemas/Error" }
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
           example:
-            message: _err_msg_no_session
-            code: unauthorized
-            data: {}
-            traceId: bf4b57dee6ae2b235d7dc377122a43fa
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: "No session"
+            errorCode: UNAUTHORIZED
+            messageKey: _err_msg_no_session

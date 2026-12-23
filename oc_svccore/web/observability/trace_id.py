@@ -9,5 +9,5 @@ def current_trace_id() -> str | None:
 
 def add_trace_id_header(response: Response) -> Response:
     if trace_id := current_trace_id():
-        response.headers["X-Request-Id"] = trace_id
+        response.headers["X-Request-ID"] = trace_id
     return response

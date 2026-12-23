@@ -22,9 +22,9 @@ def keycloak():
 def serve(verifier):
     app = web.create_app(__name__, service="notes_stub", authenticate=web.bearer(verifier))
 
-    @app.get("/api/v1/notes")
+    @app.get("/rest/api/1/notes")
     def list_notes():
-        return {"items": [], "seenBy": web.current_principal().username}
+        return {"content": [], "seenBy": web.current_principal().username}
 
     server = make_server("127.0.0.1", 0, app)
     threading.Thread(target=server.serve_forever, daemon=True).start()

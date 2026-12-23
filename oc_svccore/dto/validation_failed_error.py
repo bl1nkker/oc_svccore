@@ -4,12 +4,15 @@ from oc_svccore.errors import InvalidDataError
 
 
 class ValidationFailedError(InvalidDataError):
-    code = "validation"
+    code = "VALIDATION"
+    detail = "Some fields are not valid"
 
     @classmethod
     def from_pydantic(cls, e: ValidationError) -> "ValidationFailedError":
-        errors = [{"field": _field(err["loc"]), "message": f"_err_msg_{err['type']}"} for err in e.errors()]
-        return cls(data={"errors": errors})
+        return cls(errors=[
+            {"field": _field(err["loc"]), "detail": err["msg"], "messageKey": f"_err_msg_{err['type']}"}
+            for err in e.errors()
+        ])
 
 
 def _field(loc: tuple[int | str, ...]) -> str:

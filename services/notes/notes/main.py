@@ -12,7 +12,7 @@ def create_app(database: Database, authenticate: web.Authenticate, writers: froz
     app = web.create_app(
         __name__,
         service=SERVICE,
-        authenticate=None,
+        authenticate=authenticate,
         checks={"postgres": database.ping},
     )
     app.register_blueprint(build_blueprint(database, writers))
